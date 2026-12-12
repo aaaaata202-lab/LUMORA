@@ -1,0 +1,77 @@
+name: Build LUMORA APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract LUMORA project
+        run: |
+          mkdir -p "$RUNNER_TEMP/lumora_source"
+
+          unzip -q LUMORA_V9_build_ready_source.zip \
+            -d "$RUNNER_TEMP/lumora_source"
+
+          SOURCE_DIR=$(find "$RUNNER_TEMP/lumora_source" \
+            -name pubspec.yaml -type f -print -quit | xargs dirname)
+
+          if [ -z "$SOURCE_DIR" ]; then
+            echo "ERROR: Flutter project not found!"
+            exit 1
+          fi
+
+          cp -a "$SOURCE_DIR"/. "$GITHUB_WORKSPACE"/
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Prepare Android project
+        run: |
+          flutter create \
+            --platforms=android \
+            --org com.lumora.app \
+            --project-name lumora \
+            .
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze project
+        run: flutter analyze
+        continue-on-error: true
+
+      - name: Run tests
+        run: flutter test
+        continue-on-error: true
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload LUMORA APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LUMORA-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
